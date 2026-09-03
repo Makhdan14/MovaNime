@@ -38,33 +38,40 @@ CREATE TABLE IF NOT EXISTS public.profiles (
 
 -- Trigger function to automatically create a profile entry when a user signs up
 CREATE OR REPLACE FUNCTION public.handle_new_user()
-RETURNS TRIGGER AS $$
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth
+AS $$
 BEGIN
     INSERT INTO public.profiles (id, email, full_name, avatar_url, role)
     VALUES (
         NEW.id,
-        NEW.email,
-        COALESCE(NEW.raw_user_meta_data->>'full_name', NEW.raw_user_meta_data->>'name', split_part(NEW.email, '@', 1)),
-        COALESCE(NEW.raw_user_meta_data->>'avatar_url', NEW.raw_user_meta_data->>'picture', 'https://api.dicebear.com/7.x/bottts/svg?seed=' || NEW.id),
+        COALESCE(NEW.email, ''),
+        COALESCE(NEW.raw_user_meta_data->>'full_name', NEW.raw_user_meta_data->>'name', split_part(COALESCE(NEW.email, 'user@user.com'), '@', 1)),
+        COALESCE(NEW.raw_user_meta_data->>'avatar_url', NEW.raw_user_meta_data->>'picture', 'https://api.dicebear.com/7.x/bottts/svg?seed=' || NEW.id::text),
         CASE 
-            WHEN NEW.email = 'admin@gmail.com' THEN 'admin'::user_role
-            ELSE 'user'::user_role
+            WHEN NEW.email = 'admin@gmail.com' THEN 'admin'::public.user_role
+            ELSE 'user'::public.user_role
         END
     )
     ON CONFLICT (id) DO UPDATE SET
         email = EXCLUDED.email,
-        full_name = COALESCE(EXCLUDED.full_name, profiles.full_name),
-        avatar_url = COALESCE(EXCLUDED.avatar_url, profiles.avatar_url),
-        role = CASE WHEN EXCLUDED.email = 'admin@gmail.com' THEN 'admin'::user_role ELSE profiles.role END,
+        full_name = COALESCE(EXCLUDED.full_name, public.profiles.full_name),
+        avatar_url = COALESCE(EXCLUDED.avatar_url, public.profiles.avatar_url),
+        role = CASE WHEN EXCLUDED.email = 'admin@gmail.com' THEN 'admin'::public.user_role ELSE public.profiles.role END,
         updated_at = now();
     RETURN NEW;
+EXCEPTION
+    WHEN OTHERS THEN
+        RETURN NEW;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$;
 
--- Drop trigger if exists and recreate
+-- Drop trigger if exists and recreate ONLY on INSERT
 DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
 CREATE TRIGGER on_auth_user_created
-    AFTER INSERT OR UPDATE ON auth.users
+    AFTER INSERT ON auth.users
     FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
 
 -- 4. MANHWA TABLE
