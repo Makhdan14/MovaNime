@@ -128,6 +128,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const signInWithAdmin = async (email: string, pass: string): Promise<{ success: boolean; error?: string }> => {
+    // 1. Authenticate with real Supabase Auth first when configured
+    if (isSupabaseConfigured()) {
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email,
+        password: pass
+      });
+      if (error) {
+        console.warn('Supabase Auth error:', error.message);
+        return { 
+          success: false, 
+          error: `Login Supabase gagal: ${error.message}. Pastikan akun ${email} sudah dibuat di Authentication > Users di Supabase.` 
+        };
+      }
+      if (data.user) {
+        await fetchUserProfile(data.user.id, data.user.email || '');
+        return { success: true };
+      }
+    }
+
+    // 2. Demo fallback when Supabase credentials are not yet configured
     if (email === 'admin@gmail.com' && pass === 'admin1') {
       const adminProfile: UserProfile = {
         id: 'admin-movanime-001',
@@ -140,20 +160,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser(adminProfile);
       localStorage.setItem('movanime_demo_user', JSON.stringify(adminProfile));
       return { success: true };
-    }
-
-    if (isSupabaseConfigured()) {
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email,
-        password: pass
-      });
-      if (error) {
-        return { success: false, error: error.message };
-      }
-      if (data.user) {
-        await fetchUserProfile(data.user.id, data.user.email || '');
-        return { success: true };
-      }
     }
 
     return { 

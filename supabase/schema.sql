@@ -164,16 +164,19 @@ CREATE POLICY "Public can read manhwa" ON public.manhwa FOR SELECT USING (true);
 DROP POLICY IF EXISTS "Admin can insert manhwa" ON public.manhwa;
 CREATE POLICY "Admin can insert manhwa" ON public.manhwa FOR INSERT WITH CHECK (
     EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'admin')
+    OR (auth.jwt()->>'email' = 'admin@gmail.com')
 );
 
 DROP POLICY IF EXISTS "Admin can update manhwa" ON public.manhwa;
 CREATE POLICY "Admin can update manhwa" ON public.manhwa FOR UPDATE USING (
     EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'admin')
+    OR (auth.jwt()->>'email' = 'admin@gmail.com')
 );
 
 DROP POLICY IF EXISTS "Admin can delete manhwa" ON public.manhwa;
 CREATE POLICY "Admin can delete manhwa" ON public.manhwa FOR DELETE USING (
     EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'admin')
+    OR (auth.jwt()->>'email' = 'admin@gmail.com')
 );
 
 -- Chapters Policies
@@ -183,16 +186,19 @@ CREATE POLICY "Public can read chapters" ON public.chapters FOR SELECT USING (tr
 DROP POLICY IF EXISTS "Admin can insert chapters" ON public.chapters;
 CREATE POLICY "Admin can insert chapters" ON public.chapters FOR INSERT WITH CHECK (
     EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'admin')
+    OR (auth.jwt()->>'email' = 'admin@gmail.com')
 );
 
 DROP POLICY IF EXISTS "Admin can update chapters" ON public.chapters;
 CREATE POLICY "Admin can update chapters" ON public.chapters FOR UPDATE USING (
     EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'admin')
+    OR (auth.jwt()->>'email' = 'admin@gmail.com')
 );
 
 DROP POLICY IF EXISTS "Admin can delete chapters" ON public.chapters;
 CREATE POLICY "Admin can delete chapters" ON public.chapters FOR DELETE USING (
     EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'admin')
+    OR (auth.jwt()->>'email' = 'admin@gmail.com')
 );
 
 -- Chapter Panels Policies
@@ -202,16 +208,19 @@ CREATE POLICY "Public can read panels" ON public.chapter_panels FOR SELECT USING
 DROP POLICY IF EXISTS "Admin can insert panels" ON public.chapter_panels;
 CREATE POLICY "Admin can insert panels" ON public.chapter_panels FOR INSERT WITH CHECK (
     EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'admin')
+    OR (auth.jwt()->>'email' = 'admin@gmail.com')
 );
 
 DROP POLICY IF EXISTS "Admin can update panels" ON public.chapter_panels;
 CREATE POLICY "Admin can update panels" ON public.chapter_panels FOR UPDATE USING (
     EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'admin')
+    OR (auth.jwt()->>'email' = 'admin@gmail.com')
 );
 
 DROP POLICY IF EXISTS "Admin can delete panels" ON public.chapter_panels;
 CREATE POLICY "Admin can delete panels" ON public.chapter_panels FOR DELETE USING (
     EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'admin')
+    OR (auth.jwt()->>'email' = 'admin@gmail.com')
 );
 
 -- Comments Policies
