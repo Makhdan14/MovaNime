@@ -1,6 +1,5 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { useManhwaList } from '../hooks/useManhwa';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
@@ -12,18 +11,60 @@ import {
   Layers,
   CheckCircle,
   AlertCircle,
-  ExternalLink
+  ExternalLink,
+  RefreshCw
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import type { ManhwaItem } from '../types/manhwa.types';
+
+// Lightweight type just for admin dropdown & catalog (real Supabase rows)
+interface SupabaseManhwa {
+  id: string;
+  title: string;
+  slug: string;
+  synopsis: string;
+  cover_image: string;
+  banner_image: string | null;
+  type: string;
+  status: string;
+  rating: number;
+  author: string;
+  genres: string[];
+  is_featured: boolean;
+  latest_chapter: number;
+  created_at: string;
+  updated_at: string;
+}
 
 export const AdminDashboardPage: React.FC = () => {
   const { isAdmin, loginDemoUser } = useAuth();
-  const { manhwas } = useManhwaList();
 
   const [activeTab, setActiveTab] = useState<'create-manhwa' | 'upload-chapter' | 'catalog'>('create-manhwa');
   const [statusMsg, setStatusMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+
+  // --- Real Supabase manhwa list for dropdown & catalog ---
+  const [supabaseManhwas, setSupabaseManhwas] = useState<SupabaseManhwa[]>([]);
+  const [isFetchingManhwas, setIsFetchingManhwas] = useState(false);
+
+  const fetchSupabaseManhwas = useCallback(async () => {
+    if (!isSupabaseConfigured()) return;
+    setIsFetchingManhwas(true);
+    try {
+      const { data, error } = await (supabase.from('manhwa') as any)
+        .select('id, title, slug, synopsis, cover_image, banner_image, type, status, rating, author, genres, is_featured, latest_chapter, created_at, updated_at')
+        .order('updated_at', { ascending: false });
+      if (error) throw error;
+      if (data) setSupabaseManhwas(data);
+    } catch (err) {
+      console.warn('Failed to fetch manhwas from Supabase:', err);
+    } finally {
+      setIsFetchingManhwas(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchSupabaseManhwas();
+  }, [fetchSupabaseManhwas]);
 
   // Form State: New Manhwa
   const [newTitle, setNewTitle] = useState('');
@@ -37,14 +78,19 @@ export const AdminDashboardPage: React.FC = () => {
   const [newAuthor, setNewAuthor] = useState('');
   const [newRating] = useState('9.8');
 
-  // Form State: New Chapter & Panels
-  const [selectedManhwaId, setSelectedManhwaId] = useState<string>(manhwas[0]?.id || '');
+  // Form State: New Chapter & Panel
+  const [selectedManhwaId, setSelectedManhwaId] = useState<string>('');
   const [chapterNumber, setChapterNumber] = useState<string>('1');
   const [chapterTitle, setChapterTitle] = useState<string>('');
-  const [panelUrlsText, setPanelUrlsText] = useState<string>(
-    'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=900&auto=format&fit=crop&q=85\nhttps://images.unsplash.com/photo-1579783900882-c0d3dad7b119?w=900&auto=format&fit=crop&q=85\nhttps://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=900&auto=format&fit=crop&q=85'
-  );
+  const [panelUrlsText, setPanelUrlsText] = useState<string>('');
   const [selectedFiles, setSelectedFiles] = useState<FileList | null>(null);
+
+  // Auto-select first manhwa when list loads
+  useEffect(() => {
+    if (supabaseManhwas.length > 0 && !selectedManhwaId) {
+      setSelectedManhwaId(supabaseManhwas[0].id);
+    }
+  }, [supabaseManhwas, selectedManhwaId]);
 
   if (!isAdmin) {
     return (
@@ -86,54 +132,37 @@ export const AdminDashboardPage: React.FC = () => {
 
     const genresArray = newGenres.split(',').map(g => g.trim()).filter(Boolean);
 
-    const manhwaPayload: ManhwaItem = {
-      id: 'm-' + Date.now(),
-      title: newTitle,
-      slug: newSlug,
-      synopsis: newSynopsis,
-      cover_image: newCover || 'https://images.unsplash.com/photo-1578632767115-351597cf2477?w=700&auto=format&fit=crop&q=80',
-      banner_image: newBanner || newCover || 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=1600&auto=format&fit=crop&q=80',
-      type: newType,
-      status: newStatus,
-      rating: parseFloat(newRating) || 9.5,
-      author: newAuthor || 'Unknown',
-      artist: 'Studio',
-      genres: genresArray,
-      is_featured: false,
-      views_count: 0,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-      latest_chapter: 0,
-      chapters: []
-    };
-
     try {
-      if (isSupabaseConfigured()) {
-        const { error } = await (supabase.from('manhwa') as any).insert({
-          title: manhwaPayload.title,
-          slug: manhwaPayload.slug,
-          synopsis: manhwaPayload.synopsis,
-          cover_image: manhwaPayload.cover_image,
-          banner_image: manhwaPayload.banner_image,
-          type: manhwaPayload.type,
-          status: manhwaPayload.status,
-          rating: manhwaPayload.rating,
-          author: manhwaPayload.author,
-          genres: manhwaPayload.genres
-        });
-        if (error) throw error;
-      } else {
-        const existing = localStorage.getItem('movanime_custom_manhwa');
-        const list = existing ? JSON.parse(existing) : [];
-        list.unshift(manhwaPayload);
-        localStorage.setItem('movanime_custom_manhwa', JSON.stringify(list));
+      if (!isSupabaseConfigured()) {
+        setStatusMsg({ type: 'error', text: 'Supabase belum dikonfigurasi. Isi file .env terlebih dahulu.' });
+        setIsSubmitting(false);
+        return;
       }
 
-      setStatusMsg({ type: 'success', text: `Manhwa "${newTitle}" berhasil ditambahkan!` });
+      const { error } = await (supabase.from('manhwa') as any).insert({
+        title: newTitle,
+        slug: newSlug,
+        synopsis: newSynopsis,
+        cover_image: newCover || 'https://images.unsplash.com/photo-1578632767115-351597cf2477?w=700&auto=format&fit=crop&q=80',
+        banner_image: newBanner || newCover || null,
+        type: newType,
+        status: newStatus,
+        rating: parseFloat(newRating) || 9.5,
+        author: newAuthor || 'Unknown',
+        genres: genresArray
+      });
+      if (error) throw error;
+
+      setStatusMsg({ type: 'success', text: `Manhwa "${newTitle}" berhasil ditambahkan ke Supabase!` });
       setNewTitle('');
       setNewSlug('');
       setNewSynopsis('');
       setNewCover('');
+      setNewBanner('');
+      setNewAuthor('');
+
+      // Refresh the manhwa list so it appears in the dropdown
+      await fetchSupabaseManhwas();
     } catch (err: any) {
       setStatusMsg({ type: 'error', text: err.message || 'Gagal menambahkan manhwa' });
     } finally {
@@ -146,14 +175,29 @@ export const AdminDashboardPage: React.FC = () => {
     setIsSubmitting(true);
     setStatusMsg(null);
 
+    if (!selectedManhwaId) {
+      setStatusMsg({ type: 'error', text: 'Pilih serial manhwa terlebih dahulu. Jika dropdown kosong, tambahkan manhwa dulu di tab "Tambah Manhwa Baru".' });
+      setIsSubmitting(false);
+      return;
+    }
+
+    if (!isSupabaseConfigured()) {
+      setStatusMsg({ type: 'error', text: 'Supabase belum dikonfigurasi. Isi file .env terlebih dahulu.' });
+      setIsSubmitting(false);
+      return;
+    }
+
     const chapterNum = parseFloat(chapterNumber);
+
+    // Collect image URLs from text area (support single URL or multiple URLs per line)
     let finalPanelUrls: string[] = panelUrlsText
       .split('\n')
       .map(u => u.trim())
       .filter(Boolean);
 
     try {
-      if (selectedFiles && selectedFiles.length > 0 && isSupabaseConfigured()) {
+      // Handle file uploads to Supabase Storage
+      if (selectedFiles && selectedFiles.length > 0) {
         const uploadedUrls: string[] = [];
         for (let i = 0; i < selectedFiles.length; i++) {
           const file = selectedFiles[i];
@@ -179,62 +223,54 @@ export const AdminDashboardPage: React.FC = () => {
         }
       }
 
-      if (isSupabaseConfigured()) {
-        const { data: chData, error: chErr } = await (supabase.from('chapters') as any)
-          .insert({
-            manhwa_id: selectedManhwaId,
-            chapter_number: chapterNum,
-            chapter_title: chapterTitle || `Chapter ${chapterNum}`
-          })
-          .select()
-          .single();
-
-        if (chErr) throw chErr;
-
-        if (chData && finalPanelUrls.length > 0) {
-          const panelsPayload = finalPanelUrls.map((url, idx) => ({
-            chapter_id: chData.id,
-            image_url: url,
-            panel_order: idx + 1
-          }));
-
-          const { error: panelErr } = await (supabase.from('chapter_panels') as any)
-            .insert(panelsPayload);
-
-          if (panelErr) throw panelErr;
-        }
-      } else {
-        const existing = localStorage.getItem('movanime_custom_manhwa');
-        const list: ManhwaItem[] = existing ? JSON.parse(existing) : [];
-        const target = list.find(m => m.id === selectedManhwaId);
-        if (target) {
-          const newCh = {
-            id: 'c-loc-' + Date.now(),
-            manhwa_id: selectedManhwaId,
-            chapter_number: chapterNum,
-            chapter_title: chapterTitle,
-            views_count: 0,
-            created_at: new Date().toISOString(),
-            panels: finalPanelUrls.map((url, idx) => ({
-              id: 'p-loc-' + idx,
-              chapter_id: 'c-loc-' + Date.now(),
-              panel_order: idx + 1,
-              image_url: url
-            }))
-          };
-          target.chapters = [newCh, ...(target.chapters || [])];
-          target.latest_chapter = chapterNum;
-          localStorage.setItem('movanime_custom_manhwa', JSON.stringify(list));
-        }
+      if (finalPanelUrls.length === 0) {
+        setStatusMsg({ type: 'error', text: 'Masukkan minimal 1 URL gambar atau upload file gambar.' });
+        setIsSubmitting(false);
+        return;
       }
+
+      // Insert chapter into Supabase
+      const { data: chData, error: chErr } = await (supabase.from('chapters') as any)
+        .insert({
+          manhwa_id: selectedManhwaId,
+          chapter_number: chapterNum,
+          chapter_title: chapterTitle || `Chapter ${chapterNum}`
+        })
+        .select()
+        .single();
+
+      if (chErr) throw chErr;
+
+      // Insert panel(s) linked to chapter
+      if (chData && finalPanelUrls.length > 0) {
+        const panelsPayload = finalPanelUrls.map((url, idx) => ({
+          chapter_id: chData.id,
+          image_url: url,
+          panel_order: idx + 1
+        }));
+
+        const { error: panelErr } = await (supabase.from('chapter_panels') as any)
+          .insert(panelsPayload);
+
+        if (panelErr) throw panelErr;
+      }
+
+      // Update manhwa latest_chapter
+      await (supabase.from('manhwa') as any)
+        .update({ latest_chapter: chapterNum, updated_at: new Date().toISOString() })
+        .eq('id', selectedManhwaId);
 
       setStatusMsg({
         type: 'success',
-        text: `Chapter ${chapterNum} dengan ${finalPanelUrls.length} panel gambar berhasil disimpan!`
+        text: `Chapter ${chapterNum} dengan ${finalPanelUrls.length} gambar berhasil disimpan!`
       });
       setChapterNumber((chapterNum + 1).toString());
       setChapterTitle('');
+      setPanelUrlsText('');
       setSelectedFiles(null);
+
+      // Refresh
+      await fetchSupabaseManhwas();
     } catch (err: any) {
       setStatusMsg({ type: 'error', text: err.message || 'Gagal menyimpan chapter' });
     } finally {
@@ -262,7 +298,7 @@ export const AdminDashboardPage: React.FC = () => {
 
         <div className="text-xs text-gray-400 bg-cinema-850 px-3 py-2 rounded-xl border border-white/5 font-mono">
           Status Database: <span className={isSupabaseConfigured() ? 'text-emerald-400' : 'text-amber-400'}>
-            {isSupabaseConfigured() ? 'Supabase Live' : 'Demo Local Storage'}
+            {isSupabaseConfigured() ? `Supabase Live (${supabaseManhwas.length} manhwa)` : 'Belum Dikonfigurasi'}
           </span>
         </div>
       </div>
@@ -301,7 +337,7 @@ export const AdminDashboardPage: React.FC = () => {
           }`}
         >
           <Layers className="w-4 h-4" />
-          Katalog Manhwa ({manhwas.length})
+          Katalog Manhwa ({supabaseManhwas.length})
         </button>
       </div>
 
@@ -318,6 +354,7 @@ export const AdminDashboardPage: React.FC = () => {
         </div>
       )}
 
+      {/* ==================== TAB: CREATE MANHWA ==================== */}
       {activeTab === 'create-manhwa' && (
         <form onSubmit={handleCreateManhwa} className="bg-cinema-900 border border-white/10 rounded-2xl p-6 space-y-5">
           <h2 className="text-base font-bold text-white border-b border-white/5 pb-3">
@@ -442,26 +479,48 @@ export const AdminDashboardPage: React.FC = () => {
         </form>
       )}
 
+      {/* ==================== TAB: UPLOAD CHAPTER ==================== */}
       {activeTab === 'upload-chapter' && (
         <form onSubmit={handleUploadChapter} className="bg-cinema-900 border border-white/10 rounded-2xl p-6 space-y-5">
           <h2 className="text-base font-bold text-white border-b border-white/5 pb-3">
             Unggah Chapter & Panel Gambar
           </h2>
 
+          {supabaseManhwas.length === 0 && (
+            <div className="p-4 rounded-xl text-xs bg-amber-950/60 border border-amber-500/40 text-amber-300 flex items-center gap-2.5">
+              <AlertCircle className="w-4 h-4 flex-shrink-0" />
+              <span>Belum ada manhwa di database. Silakan tambah manhwa dulu di tab <strong>"Tambah Manhwa Baru"</strong>.</span>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
               <label className="block text-xs font-semibold text-gray-300 mb-1">Pilih Serial Manhwa</label>
-              <select
-                value={selectedManhwaId}
-                onChange={(e) => setSelectedManhwaId(e.target.value)}
-                className="w-full bg-cinema-850 text-sm text-gray-200 p-2.5 rounded-xl border border-white/10"
-              >
-                {manhwas.map(m => (
-                  <option key={m.id} value={m.id}>
-                    {m.title}
-                  </option>
-                ))}
-              </select>
+              <div className="flex gap-2">
+                <select
+                  value={selectedManhwaId}
+                  onChange={(e) => setSelectedManhwaId(e.target.value)}
+                  className="flex-1 bg-cinema-850 text-sm text-gray-200 p-2.5 rounded-xl border border-white/10"
+                  disabled={supabaseManhwas.length === 0}
+                >
+                  {supabaseManhwas.length === 0 && (
+                    <option value="">-- Belum ada manhwa --</option>
+                  )}
+                  {supabaseManhwas.map(m => (
+                    <option key={m.id} value={m.id}>
+                      {m.title}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={fetchSupabaseManhwas}
+                  className="p-2.5 rounded-xl bg-cinema-850 border border-white/10 text-gray-400 hover:text-purple-400 transition-colors"
+                  title="Refresh daftar manhwa"
+                >
+                  <RefreshCw className={`w-4 h-4 ${isFetchingManhwas ? 'animate-spin' : ''}`} />
+                </button>
+              </div>
             </div>
 
             <div>
@@ -508,22 +567,28 @@ export const AdminDashboardPage: React.FC = () => {
 
           <div className="space-y-1 pt-2">
             <label className="block text-xs font-semibold text-gray-300">
-              Metode 2: Masukkan URL Panel Langsung (Satu URL per baris)
+              Metode 2: Masukkan URL Gambar Chapter (Satu URL per baris)
             </label>
             <p className="text-[11px] text-gray-500">
-              Gambar akan disusun secara vertikal (vertical scroll) dari baris teratas ke baris terbawah.
+              Bisa 1 URL panjang (full chapter) atau beberapa URL (multi panel). Gambar akan ditampilkan secara vertikal dari atas ke bawah.
             </p>
             <textarea
-              rows={5}
+              rows={4}
               value={panelUrlsText}
               onChange={(e) => setPanelUrlsText(e.target.value)}
-              placeholder="https://example.com/panel_1.jpg&#10;https://example.com/panel_2.jpg"
+              placeholder={"Tempel 1 URL gambar chapter full disini:\nhttps://assets.example.com/chapter/ch1_full.jpg"}
               className="w-full bg-cinema-850 text-xs font-mono text-gray-200 p-2.5 rounded-xl border border-white/10"
             />
           </div>
 
           <div className="flex justify-end pt-2">
-            <Button type="submit" variant="primary" size="md" isLoading={isSubmitting}>
+            <Button
+              type="submit"
+              variant="primary"
+              size="md"
+              isLoading={isSubmitting}
+              disabled={supabaseManhwas.length === 0}
+            >
               <Upload className="w-4 h-4" />
               Simpan & Publikasikan Chapter
             </Button>
@@ -531,46 +596,61 @@ export const AdminDashboardPage: React.FC = () => {
         </form>
       )}
 
+      {/* ==================== TAB: CATALOG ==================== */}
       {activeTab === 'catalog' && (
         <div className="bg-cinema-900 border border-white/10 rounded-2xl overflow-hidden shadow-2xl">
           <div className="p-4 border-b border-white/5 flex items-center justify-between">
-            <h2 className="text-base font-bold text-white">Daftar Serial Manhwa</h2>
-            <span className="text-xs text-gray-400">{manhwas.length} Serial Aktif</span>
+            <h2 className="text-base font-bold text-white">Daftar Serial Manhwa (Supabase)</h2>
+            <div className="flex items-center gap-3">
+              <span className="text-xs text-gray-400">{supabaseManhwas.length} Serial Aktif</span>
+              <button
+                onClick={fetchSupabaseManhwas}
+                className="p-1.5 rounded-lg bg-cinema-850 border border-white/10 text-gray-400 hover:text-purple-400 transition-colors"
+                title="Refresh"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isFetchingManhwas ? 'animate-spin' : ''}`} />
+              </button>
+            </div>
           </div>
 
-          <div className="divide-y divide-white/5">
-            {manhwas.map(m => (
-              <div key={m.id} className="p-4 flex items-center justify-between gap-4 hover:bg-cinema-850/50">
-                <div className="flex items-center gap-3">
-                  <img src={m.cover_image} alt={m.title} className="w-12 h-16 rounded-lg object-cover" />
-                  <div>
-                    <h3 className="text-sm font-bold text-white">{m.title}</h3>
-                    <div className="flex items-center gap-2 mt-1">
-                      <Badge variant="violet">{m.type}</Badge>
-                      <Badge variant="green">{m.status}</Badge>
-                      <span className="text-xs text-purple-400 font-mono">
-                        Latest: Ch. {m.latest_chapter || 1}
-                      </span>
+          {supabaseManhwas.length === 0 ? (
+            <div className="p-12 text-center">
+              <p className="text-gray-400 text-sm">Belum ada manhwa di database Supabase.</p>
+              <p className="text-gray-500 text-xs mt-1">Klik tab "Tambah Manhwa Baru" untuk memulai.</p>
+            </div>
+          ) : (
+            <div className="divide-y divide-white/5">
+              {supabaseManhwas.map(m => (
+                <div key={m.id} className="p-4 flex items-center justify-between gap-4 hover:bg-cinema-850/50">
+                  <div className="flex items-center gap-3">
+                    <img src={m.cover_image} alt={m.title} className="w-12 h-16 rounded-lg object-cover" />
+                    <div>
+                      <h3 className="text-sm font-bold text-white">{m.title}</h3>
+                      <div className="flex items-center gap-2 mt-1 flex-wrap">
+                        <Badge variant="violet">{m.type}</Badge>
+                        <Badge variant="green">{m.status}</Badge>
+                        <span className="text-xs text-purple-400 font-mono">
+                          Latest: Ch. {m.latest_chapter || 0}
+                        </span>
+                        <span className="text-[10px] text-gray-500 font-mono">
+                          ID: {m.id.slice(0, 8)}...
+                        </span>
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                <div className="flex items-center gap-2">
-                  <Link to={`/manhwa/${m.slug}`}>
-                    <Button variant="secondary" size="sm">
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      Detail
-                    </Button>
-                  </Link>
-                  <Link to={`/read/${m.slug}/${m.latest_chapter || 1}`}>
-                    <Button variant="primary" size="sm">
-                      Baca
-                    </Button>
-                  </Link>
+                  <div className="flex items-center gap-2 flex-shrink-0">
+                    <Link to={`/manhwa/${m.slug}`}>
+                      <Button variant="secondary" size="sm">
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        Detail
+                      </Button>
+                    </Link>
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>
