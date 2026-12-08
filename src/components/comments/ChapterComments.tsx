@@ -131,7 +131,7 @@ export const ChapterComments: React.FC<ChapterCommentsProps> = ({
                 onClick={onOpenAuth ? onOpenAuth : signInWithGoogle}
               >
                 <User className="w-3.5 h-3.5" />
-                Masuk dengan Google
+                {onOpenAuth ? 'Masuk / Daftar Member' : 'Masuk dengan Google'}
               </Button>
               <Button
                 variant="secondary"

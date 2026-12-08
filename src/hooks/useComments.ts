@@ -4,6 +4,9 @@ import { INITIAL_CHAPTER_COMMENTS } from '../lib/mockData';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 
+const isUuid = (val: string): boolean =>
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
+
 export const useComments = (chapterId: string) => {
   const [comments, setComments] = useState<ChapterComment[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -19,7 +22,7 @@ export const useComments = (chapterId: string) => {
 
     setIsLoading(true);
 
-    if (isSupabaseConfigured()) {
+    if (isSupabaseConfigured() && isUuid(chapterId)) {
       try {
         const { data, error } = await (supabase.from('comments') as any)
           .select(`
@@ -88,7 +91,7 @@ export const useComments = (chapterId: string) => {
     setIsSubmitting(true);
 
     try {
-      if (isSupabaseConfigured()) {
+      if (isSupabaseConfigured() && isUuid(user.id) && isUuid(chapterId)) {
         const { data, error } = await (supabase.from('comments') as any)
           .insert({
             chapter_id: chapterId,
@@ -149,7 +152,7 @@ export const useComments = (chapterId: string) => {
     if (!user) return false;
 
     try {
-      if (isSupabaseConfigured()) {
+      if (isSupabaseConfigured() && isUuid(user.id) && isUuid(commentId)) {
         const { error } = await (supabase.from('comments') as any)
           .delete()
           .eq('id', commentId);
