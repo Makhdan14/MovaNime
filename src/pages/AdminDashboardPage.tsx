@@ -51,12 +51,29 @@ export const AdminDashboardPage: React.FC = () => {
     setIsFetchingManhwas(true);
     try {
       const { data, error } = await (supabase.from('manhwa') as any)
-        .select('id, title, slug, synopsis, cover_image, banner_image, type, status, rating, author, genres, is_featured, latest_chapter, created_at, updated_at')
+        .select(`
+          *,
+          chapters (
+            chapter_number
+          )
+        `)
         .order('updated_at', { ascending: false });
       if (error) throw error;
-      if (data) setSupabaseManhwas(data);
-    } catch (err) {
+      if (data) {
+        const formatted = data.map((item: any) => {
+          const chNums = (item.chapters || []).map((c: any) => c.chapter_number);
+          const maxCh = chNums.length > 0 ? Math.max(...chNums) : 0;
+          return {
+            ...item,
+            latest_chapter: maxCh,
+            chapters: undefined // don't carry raw chapters into state
+          };
+        });
+        setSupabaseManhwas(formatted);
+      }
+    } catch (err: any) {
       console.warn('Failed to fetch manhwas from Supabase:', err);
+      setStatusMsg({ type: 'error', text: `Gagal memuat data manhwa: ${err.message || 'Unknown error'}` });
     } finally {
       setIsFetchingManhwas(false);
     }
@@ -255,10 +272,14 @@ export const AdminDashboardPage: React.FC = () => {
         if (panelErr) throw panelErr;
       }
 
-      // Update manhwa latest_chapter
-      await (supabase.from('manhwa') as any)
-        .update({ latest_chapter: chapterNum, updated_at: new Date().toISOString() })
+      // Touch manhwa updated_at so it bubbles to the top (latest_chapter is computed from chapters)
+      const { error: updateErr } = await (supabase.from('manhwa') as any)
+        .update({ updated_at: new Date().toISOString() })
         .eq('id', selectedManhwaId);
+
+      if (updateErr) {
+        console.warn('Could not update manhwa updated_at:', updateErr);
+      }
 
       setStatusMsg({
         type: 'success',
